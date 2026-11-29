@@ -26,7 +26,8 @@ HW2_AutAgents_Solomkina/
 
 
 
-# 2. Виконання 
+# 2. Виконання
+
 
 ```mermaid
 START
