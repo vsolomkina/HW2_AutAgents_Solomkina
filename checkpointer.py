@@ -1,13 +1,21 @@
-import sqlite3
-from typing import Annotated, Literal, Optional
 import operator
-from pydantic import BaseModel, Field
+import sqlite3
+from typing import Annotated, Literal, Optional, TypedDict
 
+from dotenv import load_dotenv
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import tool
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
+from pydantic import BaseModel, Field
+
+import os
+from dotenv import load_dotenv
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(BASE_DIR, ".env"))
+
 
 
 # ── 1. Pydantic-моделі для Structured Outputs ───────────────────
@@ -71,6 +79,11 @@ llm = ChatGoogleGenerativeAI(model="gemini-3.8-flash")
 planner_llm = llm.with_structured_output(Plan)
 replanner_llm = llm.with_structured_output(ReplanDecision)
 executor_llm = llm.bind_tools(tools)
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
 
 
 # ── 5. Вузли графа ───────────────────────────────────────────────

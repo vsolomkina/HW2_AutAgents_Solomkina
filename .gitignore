@@ -1,1 +1,6 @@
+__pycache__/
+*.py[cod]
+agent_state.db*
+chroma_db/
 .env
+.venv/
