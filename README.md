@@ -8,6 +8,19 @@
 
 ### Структура репозиторію
 
+HW2_AutAgents_Solomkina/
+
+├── agent_state.db         # Локальна база станів SqliteSaver (ігнорується в Git)
+├── agentic_rag_demo.py    # Демонстрація агента з інтеграцією бази знань (RAG) та інструментів
+├── checkpointer.py        # Демонстрація збереження, відновлення та ізоляції станів через SqliteSaver
+├── hitl_graph_demo.py     # Демонстрація графа з Human-in-the-Loop (approve / reject / edit)
+├── hitl.py                # Логіка ризикових інструментів (RISKY_TOOLS) та обробки HITL
+├── knowledge.py           # Ініціалізація бази знань ChromaDB та інструмент пошуку
+├── plan_execute.py        # Реалізація патерну Plan-and-Execute з використанням інструменті
+├── README.md              # Документація проєкту
+├── requirements.txt       # Список залежностей Python
+├── results.txt            # Збережені результати запусків
+└── tools.py               # Безпечні інструменти (SAFE_TOOLS) та допоміжні утиліти
 
 
 
