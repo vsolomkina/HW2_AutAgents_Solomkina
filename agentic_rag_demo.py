@@ -1,13 +1,20 @@
-from typing import Annotated, Literal, Optional
 import operator
-from pydantic import BaseModel, Field
+import os
+from typing import Annotated, Literal, Optional, TypedDict
 
+from dotenv import load_dotenv
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import tool
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.graph import END, START, StateGraph
+from pydantic import BaseModel, Field
+from knowledge import knowledge_collection, search_knowledge
 
-from knowledge import search_knowledge
+
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(BASE_DIR, ".env"), override=True)
+
 
 
 # ── Pydantic-схеми та State ──────────────────────────────────────

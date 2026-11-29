@@ -1,16 +1,26 @@
-import sqlite3
-from typing import Annotated, Any, Literal, Optional
 import operator
-from pydantic import BaseModel, Field
+import os
+import sqlite3
+from typing import Annotated, Any, Literal, Optional, TypedDict
 
+from dotenv import load_dotenv
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import tool
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
-from langgraph.types import Command
+from langgraph.types import Command, interrupt
+from pydantic import BaseModel, Field
 
 from hitl import RISKY_TOOLS, run_risky_tool_with_hitl
+from tools import SAFE_TOOLS, SAFE_TOOLS_BY_NAME
+
+
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(BASE_DIR, ".env"), override=True)
+
+
 
 
 # ── 1. Pydantic-моделі та State ──────────────────────────────────

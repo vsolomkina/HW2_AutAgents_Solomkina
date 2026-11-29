@@ -79,3 +79,4 @@ SAFE_TOOLS = [
     format_brief,
 ]
 SAFE_TOOLS_BY_NAME = {t.name: t for t in SAFE_TOOLS}
+
