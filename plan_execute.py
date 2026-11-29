@@ -1,19 +1,15 @@
 import operator
-import sqlite3
-from typing import Annotated, Any, Literal, Optional, TypedDict
+from typing import Annotated, Literal, Optional, TypedDict
 
 from dotenv import load_dotenv
 from langchain_core.messages import AIMessage, HumanMessage
-from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.tools import tool
-from langgraph.checkpoint.sqlite import SqliteSaver
+from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.graph import END, START, StateGraph
-from langgraph.types import Command
 from pydantic import BaseModel, Field
 
+# Завантажуємо змінні середовища з .env (зокрема GOOGLE_API_KEY)
 load_dotenv()
-
-
 
 # ── 1. Pydantic-моделі для Structured Outputs ───────────────────
 class Plan(BaseModel):
@@ -44,6 +40,8 @@ class ReplanDecision(BaseModel):
 
 # ── 2. Стан графа (State) ───────────────────────────────────────
 class PlanExecuteState(TypedDict):
+    """Стан виконання графа Plan-and-Execute."""
+
     messages: Annotated[list, operator.add]
     plan: list[str]          # список кроків плану
     current_step: int        # індекс поточного кроку (0-indexed)
@@ -51,21 +49,31 @@ class PlanExecuteState(TypedDict):
     completed: bool          # прапор завершення задачі
 
 
-# ── 3. Tools з Pydantic-схемами (4 інструменти) ──────────────────
+# ── 3. Tools з Pydantic-схемами ──────────────────────────────────
 class SearchInput(BaseModel):
+    """Схема вхідних параметрів для пошуку довідкових даних."""
+
     topic: str = Field(description="Тема або ключові слова для пошуку довідкових даних")
 
 
 class CalculateInput(BaseModel):
-    expression: str = Field(description="Математичний вираз, наприклад '(120000 - 85000) / 85000 * 100'")
+    """Схема вхідних параметрів для обчислення числового виразу."""
+
+    expression: str = Field(
+        description="Математичний вираз, наприклад '(120000 - 85000) / 85000 * 100'"
+    )
 
 
 class ConversionInput(BaseModel):
+    """Схема вхідних параметрів для розрахунку win rate."""
+
     leads: int = Field(gt=0, description="Кількість лідів")
     deals: int = Field(ge=0, description="Кількість закритих угод")
 
 
 class SummaryInput(BaseModel):
+    """Схема вхідних параметрів для форматування підсумкової довідки."""
+
     title: str = Field(description="Заголовок короткого звіту")
     bullet_points: list[str] = Field(description="Ключові тези для підсумку")
 
@@ -120,15 +128,35 @@ tools_by_name = {t.name: t for t in tools}
 
 # ── 4. Ініціалізація LLM та Structured Outputs ──────────────────
 # Для Gemini 3 температуру залишаємо за замовчуванням (1.0)
-llm = ChatGoogleGenerativeAI(model="gemini-3.8-flash")
+llm = ChatGoogleGenerativeAI(
+    model="gemini-3.8-flash",
+    timeout=30,
+    max_retries=1,
+)
 planner_llm = llm.with_structured_output(Plan)
 replanner_llm = llm.with_structured_output(ReplanDecision)
 executor_llm = llm.bind_tools(tools)
 
 
-# ── 5. Вузли графа: planner -> executor -> replanner ─────────────
+# ── 5. Допоміжні функції та вузли графа ──────────────────────────
+def _extract_text(content) -> str:
+    """Повертає чистий текст незалежно від того, чи content є рядком, чи списком блоків."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for block in content:
+            if isinstance(block, dict) and "text" in block:
+                parts.append(block["text"])
+            else:
+                parts.append(str(block))
+        return "\n".join(parts)
+    return str(content)
+
+
 def planner_node(state: PlanExecuteState) -> dict:
     """Генерує початковий список кроків через structured output (Plan)."""
+    print("-> [planner] Формую план...", flush=True)
     user_message = state["messages"][0].content if state["messages"] else ""
     tool_descriptions = "\n".join(f"- {t.name}: {t.description}" for t in tools)
 
@@ -162,6 +190,8 @@ def executor_node(state: PlanExecuteState) -> dict:
         return {"completed": True}
 
     current_step = plan[step_idx]
+    print(f"-> [executor] Виконую крок {step_idx + 1}/{len(plan)}: {current_step}", flush=True)
+
     prompt = (
         f"Виконай поточний крок плану: {current_step}\n"
         f"Попередні результати:\n{chr(10).join(state['results']) or 'Ще немає'}\n"
@@ -169,7 +199,7 @@ def executor_node(state: PlanExecuteState) -> dict:
     )
     ai_msg = executor_llm.invoke(prompt)
 
-    step_output = ai_msg.content if isinstance(ai_msg.content, str) else str(ai_msg.content)
+    step_output = _extract_text(ai_msg.content)
 
     # Якщо модель сформувала tool_calls — послідовно виконуємо інструменти
     if getattr(ai_msg, "tool_calls", None):
@@ -192,6 +222,7 @@ def executor_node(state: PlanExecuteState) -> dict:
 
 def replanner_node(state: PlanExecuteState) -> dict:
     """Аналізує результати та вирішує: continue, replan або finish."""
+    print("-> [replanner] Оцінюю прогрес...", flush=True)
     plan = state["plan"]
     step_idx = state["current_step"]
     results = state["results"]
@@ -202,7 +233,7 @@ def replanner_node(state: PlanExecuteState) -> dict:
             f"Усі кроки плану виконано. Сформуй лаконічну фінальну відповідь користувачу.\n"
             f"Результати:\n{chr(10).join(results)}"
         )
-        final_answer = llm.invoke(final_prompt).content
+        final_answer = _extract_text(llm.invoke(final_prompt).content)
         return {
             "completed": True,
             "messages": [AIMessage(content=final_answer)],
@@ -226,14 +257,13 @@ def replanner_node(state: PlanExecuteState) -> dict:
             f"Обґрунтування: {decision.reasoning}\n"
             f"Результати:\n{chr(10).join(results)}"
         )
-        final_text = llm.invoke(summary_prompt).content
+        final_text = _extract_text(llm.invoke(summary_prompt).content)
         return {
             "completed": True,
             "messages": [AIMessage(content=final_text)],
         }
 
     if decision.action == "replan" and decision.updated_steps:
-        # Починаємо оновлений список кроків з індексу 0
         return {
             "plan": decision.updated_steps,
             "current_step": 0,
@@ -244,7 +274,6 @@ def replanner_node(state: PlanExecuteState) -> dict:
             ],
         }
 
-    # action == "continue": залишаємо план і current_step без змін
     return {
         "messages": [AIMessage(content=f"Продовжуємо план: {decision.reasoning}")]
     }
@@ -273,10 +302,11 @@ app = workflow.compile()
 
 # ── 7. Демонстрація на 3 прикладах різної складності ────────────
 def run_demo(title: str, query: str) -> None:
-    print("=" * 72)
-    print(f"ПРИКЛАД: {title}")
-    print(f"ЗАПИТ: {query}")
-    print("=" * 72)
+    """Запускає граф для заданого запиту та виводить підсумковий стан."""
+    print("=" * 72, flush=True)
+    print(f"ПРИКЛАД: {title}", flush=True)
+    print(f"ЗАПИТ: {query}", flush=True)
+    print("=" * 72, flush=True)
 
     initial_state: PlanExecuteState = {
         "messages": [HumanMessage(content=query)],
@@ -287,29 +317,30 @@ def run_demo(title: str, query: str) -> None:
     }
 
     final_state = app.invoke(initial_state, config={"recursion_limit": 25})
-    print("\n--- ФІНАЛЬНИЙ СТАН ---")
-    print("План:", final_state.get("plan"))
-    print("Виконано кроків:", final_state.get("current_step"))
-    print("Completed:", final_state.get("completed"))
-    print("Фінальне повідомлення:\n", final_state["messages"][-1].content)
-    print()
+    print("\n--- ФІНАЛЬНИЙ СТАН ---", flush=True)
+    print("План:", final_state.get("plan"), flush=True)
+    print("Виконано кроків:", final_state.get("current_step"), flush=True)
+    print("Completed:", final_state.get("completed"), flush=True)
+    print(
+        "Фінальне повідомлення:\n",
+        _extract_text(final_state["messages"][-1].content),
+        flush=True,
+    )
+    print(flush=True)
 
 
 if __name__ == "__main__":
-    # 1. Проста/середня задача: один розрахунок + підсумок
     run_demo(
         "1. Конверсія угод (2-3 кроки)",
         "Порахуй win rate для 250 лідів і 38 угод та сформуй короткий підсумок.",
     )
 
-    # 2. Багатокрокова аналітична задача з бенчмарком та обчисленням
     run_demo(
         "2. Порівняння з бенчмарком B2B conversion (3-4 кроки)",
         "Знайди B2B conversion benchmark, обчисли фактичну конверсію для 400 лідів і 72 угод, "
         "порахуй різницю у відсоткових пунктах і підготуй коротку довідку.",
     )
 
-    # 3. Задача з потенційним replanning при уточненні даних
     run_demo(
         "3. Адаптивне планування та оптимізація витрат (4 кроки)",
         "Перевір дані щодо cloud costs, обчисли економію при бюджеті $18,000 і скороченні на 30%, "
