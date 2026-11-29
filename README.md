@@ -8,6 +8,7 @@
 
 ### Структура репозиторію
 
+```text
 HW2_AutAgents_Solomkina/
 
 ├── agent_state.db         # Локальна база станів SqliteSaver (ігнорується в Git)
@@ -27,6 +28,7 @@ HW2_AutAgents_Solomkina/
 
 # 2. Виконання 
 
+```mermaid
 START
   │
   ▼
